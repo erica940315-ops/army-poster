@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <title>互動海報：榮耀入伍 (揮手重製版)</title>
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+  
+  <style>
+    body { margin: 0; padding: 0; background-color: #cccccc; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; }
+    canvas { border: 2px solid #333; box-shadow: 0 4px 15px rgba(0,0,0,0.3); }
+    video { display: none; } 
+  </style>
+</head>
+<body>
+
+  <video id="video-input"></video>
+
+  <script>
+    let hands, camera;
+    let handX = -100, handY = -100, isHandPresent = false;
+    
+    let imgHair, imgBald, imgRazor, imgFlag, imgInfo, imgArmy;
+    let hairLayer; 
+    
+    let gameState = 'SHAVING'; 
+    let flagY; 
+    let shaveCount = 0; 
+    let transitionCounter = 0;
+
+    function preload() {
+      imgHair = loadImage('face_hair.png');
+      imgBald = loadImage('face_bald.png');
+      imgRazor = loadImage('razor.png');
+      imgFlag = loadImage('flag.png');
+      imgInfo = loadImage('info_layer.png'); 
+      imgArmy = loadImage('army.png');
+    }
+
+    function setup() {
+      createCanvas(600, 840); 
+      resetExperience(); // 初始化遊戲內容
+      initializeHands();
+    }
+
+    // --- 核心重設函式 ---
+    function resetExperience() {
+      // 1. 重設頭髮圖層
+      hairLayer = createGraphics(width, height);
+      hairLayer.image(imgHair, 0, 0, width, height);
+      
+      // 2. 重設所有變數
+      flagY = height; 
+      shaveCount = 0;
+      transitionCounter = 0;
+      gameState = 'SHAVING';
+      console.log("已重設互動內容");
+    }
+
+    function draw() {
+      background('#cccccc');
+
+      // 1. 最底層：國旗
+      if (gameState === 'ARMY') {
+        if (flagY > height * 0.25) flagY -= 4; 
+        imageMode(CENTER);
+        image(imgFlag, width / 2, flagY, 360, 240);
+        imageMode(CORNER);
+
+        // --- 揮手重設邏輯 ---
+        // 當國旗升起後，如果偵測到手部再次出現，就執行重設
+        if (isHandPresent) {
+          resetExperience();
+        }
+      }
+
+      // 2. 中間層：人像
+      if (gameState === 'SHAVING') {
+        image(imgBald, 0, 0, width, height);
+        if (isHandPresent) {
+          hairLayer.erase();
+          hairLayer.ellipse(handX, handY, 80, 80); 
+          hairLayer.noErase();
+          shaveCount++; 
+        }
+        image(hairLayer, 0, 0, width, height);
+
+        if (isHandPresent) {
+          imageMode(CENTER);
+          image(imgRazor, handX, handY, 140, 140);
+          imageMode(CORNER);
+        }
+      } else if (gameState === 'TRANSITION' || gameState === 'ARMY') {
+        image(imgArmy, 0, 0, width, height);
+      }
+
+      // 3. 最頂層：資訊層
+      image(imgInfo, 0, 0, width, height);
+
+      // 狀態切換
+      if (gameState === 'SHAVING' && shaveCount > 500) {
+        gameState = 'TRANSITION';
+      } else if (gameState === 'TRANSITION') {
+        transitionCounter++;
+        if (transitionCounter > 60) {
+          gameState = 'ARMY';
+        }
+      }
+    }
+
+    // --- Mediapipe 偵測 ---
+    function initializeHands() {
+      const videoElement = document.getElementById('video-input');
+      hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+      hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.7 });
+      hands.onResults((results) => {
+        if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+          isHandPresent = true;
+          let tip = results.multiHandLandmarks[0][8];
+          handX = (1 - tip.x) * width; 
+          handY = tip.y * height;
+        } else {
+          isHandPresent = false;
+        }
+      });
+      camera = new Camera(videoElement, {
+        onFrame: async () => { await hands.send({image: videoElement}); },
+        width: 640, height: 480
+      });
+      camera.start();
+    }
+  </script>
+</body>
+</html>
